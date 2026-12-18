@@ -1,0 +1,188 @@
+{
+  "name": "Portfolio 01 — Lead Instant Response (Webhook → Score → Sheets/Gmail/Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Lead Instant Response\nRespond to new leads in under 5 minutes.\n\n**Demo (no credentials):** POST JSON to the Webhook test URL:\n`{\"name\":\"Ada\",\"email\":\"ada@example.com\",\"company\":\"Acme\",\"budget\":2500,\"message\":\"We need automation for our sales team\"}`\n\n**Go live:** connect Google Sheets, Gmail and Telegram nodes (disabled below), set sheet/chat IDs, then enable them.",
+        "height": 300,
+        "width": 520,
+        "color": 4
+      },
+      "id": "bc7001d2-cdfb-44ce-a2f6-d053cd3ccdc2",
+      "name": "README",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "cf53ae09-e877-4aff-afc5-05c3d5065d85",
+      "name": "Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -40,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body ?? $input.first().json;\nconst lead = {\n  name: String(b.name || 'Unknown').trim(),\n  email: String(b.email || '').trim().toLowerCase(),\n  company: String(b.company || '').trim(),\n  budget: Number(b.budget || 0),\n  message: String(b.message || '').trim(),\n  source: String(b.source || 'website'),\n  received_at: new Date().toISOString(),\n};\nconst validEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(lead.email);\nlet score = 0;\nif (validEmail) score += 30;\nif (lead.company) score += 20;\nif (lead.budget >= 1000) score += 30; else if (lead.budget > 0) score += 15;\nif (lead.message.length >= 40) score += 20;\nlead.score = score;\nlead.priority = score >= 70 ? 'HOT' : score >= 40 ? 'WARM' : 'COLD';\nlead.valid_email = validEmail;\nlead.auto_reply_subject = `Thanks ${lead.name} — we received your request`;\nlead.auto_reply_body = `Hi ${lead.name},\\n\\nThanks for reaching out. We received your message and will reply within one business day.\\n\\nYour request: ${lead.message || '(no details)'}\\n\\n— Team`;\nlead.telegram_text = `🔥 New ${lead.priority} lead (score ${score})\\n${lead.name} <${lead.email}>\\nCompany: ${lead.company || '-'}\\nBudget: $${lead.budget}\\n${lead.message}`;\nreturn [{ json: lead }];"
+      },
+      "id": "3df6c97f-a61c-48a2-8cb2-127ef8e8ade0",
+      "name": "Normalize + Score Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, priority: $json.priority, score: $json.score }) }}",
+        "options": {}
+      },
+      "id": "902453b5-71ac-40ba-9133-681d896fcb70",
+      "name": "Respond to Lead Form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      },
+      "id": "50507d7e-d778-48c3-b64a-a1df2a95a1b1",
+      "name": "Append to Google Sheets (connect + enable)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        40
+      ],
+      "disabled": true,
+      "notes": "Connect Google Sheets credential, replace documentId, then enable."
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.auto_reply_subject }}",
+        "message": "={{ $json.auto_reply_body }}",
+        "options": {}
+      },
+      "id": "0e9b76ef-56d1-44d3-826d-6d6b9a22c6fa",
+      "name": "Send Gmail Auto-Reply (connect + enable)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        740,
+        40
+      ],
+      "disabled": true,
+      "notes": "Connect Gmail credential, then enable."
+    },
+    {
+      "parameters": {
+        "chatId": "REPLACE_WITH_CHAT_ID",
+        "text": "={{ $json.telegram_text }}",
+        "additionalFields": {}
+      },
+      "id": "487f77ff-d690-4c25-bce0-c0f94d3c0a3b",
+      "name": "Telegram Alert (connect + enable)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1000,
+        40
+      ],
+      "disabled": true,
+      "notes": "Connect Telegram bot credential, replace chatId, then enable."
+    }
+  ],
+  "connections": {
+    "Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize + Score Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize + Score Lead": {
+      "main": [
+        [
+          {
+            "node": "Respond to Lead Form",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append to Google Sheets (connect + enable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Google Sheets (connect + enable)": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail Auto-Reply (connect + enable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Gmail Auto-Reply (connect + enable)": {
+      "main": [
+        [
+          {
+            "node": "Telegram Alert (connect + enable)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
